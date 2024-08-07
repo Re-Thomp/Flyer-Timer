@@ -5,17 +5,21 @@ import os
 from PIL import Image
 import ffmpeg
 import numpy as np
+import io
 
 def get_frame(video_path, frame_number):
     try:
+        # Run ffmpeg command to extract the frame
         out, _ = (
             ffmpeg
-            .input(video_path, vf=f'select=eq(n\,{frame_number})', vframes=1)
+            .input(video_path, vf=f'select=eq(n,{frame_number})', vframes=1)
             .output('pipe:', format='image2', vcodec='mjpeg')
             .run(capture_stdout=True, capture_stderr=True)
         )
-        frame = Image.open(tempfile.NamedTemporaryFile(delete=False, suffix='.jpg').write(out))
-        return frame
+
+        # Use io.BytesIO to handle the image data in memory
+        image = Image.open(io.BytesIO(out))
+        return image
     except Exception as e:
         st.error(f"Error extracting frame at frame number {frame_number}: {e}")
         return None
