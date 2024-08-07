@@ -9,7 +9,6 @@ import io
 
 def get_frame(video_path, frame_number):
     try:
-        # Run ffmpeg command to extract the frame
         out, _ = (
             ffmpeg
             .input(video_path, vf=f'select=eq(n,{frame_number})', vframes=1)
@@ -37,12 +36,12 @@ def main():
 
     if uploaded_file is not None:
         # Save uploaded video file to temp
-        temp_file = tempfile.NamedTemporaryFile(delete=False)
-        temp_file.write(uploaded_file.read())
-        temp_file.close()
+        with tempfile.NamedTemporaryFile(delete=False, suffix=os.path.splitext(uploaded_file.name)[1]) as temp_file:
+            temp_file.write(uploaded_file.read())
+            temp_file.close()
+            video_path = temp_file.name
 
         # Load video and find stats
-        video_path = temp_file.name
         probe = ffmpeg.probe(video_path)
         video_info = next(stream for stream in probe['streams'] if stream['codec_type'] == 'video')
         fps = eval(video_info['avg_frame_rate'])
@@ -78,7 +77,7 @@ def main():
         st.caption("Restart web page to time another video")
 
         # Clean up
-        os.unlink(temp_file.name)
+        os.unlink(video_path)
 
 if __name__ == "__main__":
     main()
