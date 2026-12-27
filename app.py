@@ -1,104 +1,241 @@
-import streamlit as st
-from moviepy.editor import VideoFileClip
-import tempfile
-import os
-from PIL import Image
+import io
+import json
 
-def preview_frame(video, time, fps):
-    """Extracts a preview frame at the given time, compensating for moviepy errors."""
-    try:
-        # Convert time to nearest frame to avoid out-of-bounds errors
-        frame_number = int(time * fps)
-        frame_time = frame_number / fps
-        frame = video.get_frame(frame_time)
-        return Image.fromarray(frame)
-    except Exception as e:
-        st.error(f"Error extracting frame at {time:.2f} seconds: {str(e)}")
-        return None
+import av
+import streamlit as st
+
+MAX_BYTES = 190_000_000
+
+HTML = """
+<div id="viewer" tabindex="0">
+  <canvas id="canvas"></canvas>
+  <div id="info"></div>
+  <input id="slider" type="range" min="0" value="0" step="1" aria-label="Frame">
+  <div class="row">
+    <button data-step="-10">-10</button>
+    <button data-step="-1">-1 frame</button>
+    <button data-step="1">+1 frame</button>
+    <button data-step="10">+10</button>
+  </div>
+  <div class="row">
+    <button data-mark="start">Set start</button>
+    <button data-mark="finish">Set finish</button>
+    <button data-go="start">Go to start</button>
+    <button data-go="finish">Go to finish</button>
+  </div>
+</div>
+"""
+
+CSS = """
+#viewer { outline: none; font-family: var(--st-font); color: var(--st-text-color); }
+#canvas { display: block; max-width: 100%; max-height: 70vh; margin: auto; }
+#info { text-align: center; margin: 8px 0; font-variant-numeric: tabular-nums; }
+#slider { width: 100%; margin: 8px 0; accent-color: var(--st-primary-color); }
+.row { display: flex; gap: 8px; margin-top: 8px; }
+button { flex: 1; padding: 10px 4px; font: inherit; cursor: pointer; color: inherit;
+  background: var(--st-secondary-background-color);
+  border: 1px solid var(--st-border-color); border-radius: 8px; touch-action: manipulation; }
+"""
+
+JS = """
+const loaded = new WeakSet();
+
+export default function ({ data, parentElement, setStateValue }) {
+  if (loaded.has(parentElement)) return;
+  loaded.add(parentElement);
+
+  const find = (s) => parentElement.querySelector(s);
+  const canvas = find("#canvas"), slider = find("#slider"), info = find("#info");
+  const context = canvas.getContext("2d");
+
+  const headerSize = new DataView(data.buffer, data.byteOffset).getUint32(0);
+  const { times, sizes } = JSON.parse(
+    new TextDecoder().decode(data.subarray(4, 4 + headerSize)));
+  const offsets = [4 + headerSize];
+  sizes.forEach((size, i) => offsets.push(offsets[i] + size));
+
+  const last = times.length - 1;
+  const marks = { start: 0, finish: last };
+  let current = 0, drawing = false;
+  slider.max = last;
+
+  async function draw() {
+    if (drawing) return;
+    drawing = true;
+    let shown = -1;
+    while (shown !== current) {
+      const i = current;
+      const jpeg = new Blob([data.subarray(offsets[i], offsets[i + 1])], { type: "image/jpeg" });
+      const image = await createImageBitmap(jpeg);
+      if (canvas.width !== image.width || canvas.height !== image.height) {
+        canvas.width = image.width;
+        canvas.height = image.height;
+      }
+      context.drawImage(image, 0, 0);
+      image.close();
+      info.textContent = `Frame ${i + 1} / ${last + 1} | ${times[i].toFixed(4)} s`;
+      shown = i;
+    }
+    drawing = false;
+  }
+
+  function show(i) {
+    current = Math.max(0, Math.min(last, i));
+    slider.value = current;
+    draw();
+  }
+
+  slider.oninput = () => show(Number(slider.value));
+
+  find("#viewer").onkeydown = (e) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    show(current + step * (e.shiftKey ? 10 : 1));
+  };
+
+  parentElement.querySelectorAll("button").forEach((button) => {
+    button.onclick = () => {
+      const { step, mark, go } = button.dataset;
+      if (step) show(current + Number(step));
+      if (go) show(marks[go]);
+      if (mark) {
+        marks[mark] = current;
+        setStateValue(mark, current);
+      }
+    };
+  });
+
+  show(0);
+}
+"""
+
+frame_viewer = st.components.v2.component("frame_viewer", html=HTML, css=CSS, js=JS)
+
+
+def decode(container, stream):
+    for packet in container.demux(stream):
+        try:
+            yield from packet.decode()
+        except av.error.InvalidDataError:
+            continue
+
+
+def to_image(frame, max_width=None):
+    scale = min(1, max_width / max(frame.width, frame.height)) if max_width else 1
+    image = frame.to_image(width=round(frame.width * scale), height=round(frame.height * scale))
+    return image.rotate(frame.rotation, expand=True) if frame.rotation else image
+
+
+@st.cache_resource(max_entries=2, show_spinner=False)
+def load_video(file_id, preview_size, _file):
+    pts, times, sizes, jpegs = [], [], [], []
+    total = 0
+    _file.seek(0)
+    with av.open(_file) as container:
+        stream = container.streams.video[0]
+        stream.codec_context.thread_type = "AUTO"
+        fps = float(stream.average_rate or 30)
+        progress = st.progress(0.0, "Reading frames...")
+
+        for i, frame in enumerate(decode(container, stream)):
+            buffer = io.BytesIO()
+            to_image(frame, preview_size).save(buffer, "JPEG", quality=80)
+            jpegs.append(buffer.getvalue())
+            sizes.append(len(jpegs[-1]))
+            pts.append(frame.pts)
+            times.append(i / fps if frame.pts is None else float(frame.pts * frame.time_base))
+            total += sizes[-1]
+            if total > MAX_BYTES:
+                progress.empty()
+                raise ValueError("Too many frames for this preview size. Choose a smaller one or trim the video.")
+            if i % 20 == 0:
+                done = i / stream.frames if stream.frames else 0
+                progress.progress(min(done, 1.0), f"Reading frames... {i}")
+        progress.empty()
+
+    if not times:
+        raise ValueError("No video frames found in this file.")
+    times = [t - times[0] for t in times]
+    header = json.dumps({"times": times, "sizes": sizes}).encode()
+    blob = len(header).to_bytes(4, "big") + header + b"".join(jpegs)
+    return blob, times, pts
+
+
+@st.cache_data(max_entries=10, show_spinner="Loading full resolution frame...")
+def full_frame(file_id, index, target_pts, _file):
+    for use_seek in (True, False):
+        if use_seek and target_pts is None:
+            continue
+        _file.seek(0)
+        with av.open(_file) as container:
+            stream = container.streams.video[0]
+            stream.codec_context.thread_type = "AUTO"
+            if use_seek:
+                container.seek(target_pts, stream=stream)
+            for i, frame in enumerate(decode(container, stream)):
+                if use_seek and frame.pts is not None and frame.pts > target_pts:
+                    break
+                if (frame.pts == target_pts) if use_seek else (i == index):
+                    return to_image(frame)
+
+
+def frame_gap(times, i):
+    gaps = [times[j + 1] - times[j] for j in (i - 1, i) if 0 <= j < len(times) - 1]
+    return max(gaps, default=0)
+
 
 def main():
     st.title("Flying Lap Video Timer")
     st.text("By Reno T.")
     st.caption("*For information about accuracy, see bottom of page")
-    st.markdown("***")
+    st.divider()
 
-    # Video import window
-    uploaded_file = st.file_uploader(
+    file = st.file_uploader(
         "Upload a video file (crop or compress files larger than 200mb)",
         type=["mp4", "mov", "avi", "mkv"],
     )
-    st.caption("May take some time to upload")
-    st.markdown("***")
+    preview_size = st.selectbox(
+        "Preview size (smaller loads faster)", [640, 960, 1280], index=1, format_func=lambda s: f"{s} px"
+    )
+    st.divider()
 
-    if uploaded_file is not None:
-        # Check file size (e.g., 200 MB limit)
-        if uploaded_file.size > 200 * 1024 * 1024:
-            st.error("File size exceeds 200 MB. Please compress or crop the video.")
-            return
+    if file is not None:
+        try:
+            blob, times, pts = load_video(file.file_id, preview_size, file)
+        except (av.error.FFmpegError, IndexError, ValueError) as e:
+            st.error(f"Could not read this video: {e}")
+            st.stop()
 
-        # Save uploaded video file to temp
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".mp4") as temp_file:
-            temp_file.write(uploaded_file.read())
-            video_path = temp_file.name
+        st.caption("Drag the slider, use the buttons, or click the image and use the arrow keys (Shift = 10 frames).")
+        marks = frame_viewer(
+            key=f"viewer_{file.file_id}_{preview_size}",
+            data=blob,
+            on_start_change=lambda: None,
+            on_finish_change=lambda: None,
+        )
+        start = int(marks.start or 0)
+        finish = len(times) - 1 if marks.finish is None else int(marks.finish)
 
-            # Load video and find stats
-            try:
-                with VideoFileClip(video_path) as video:
-                    fps = video.fps
-                    duration = video.duration
+        for column, name, i in zip(st.columns(2), ("Start", "Finish"), (start, finish)):
+            image = full_frame(file.file_id, i, pts[i], file)
+            if image:
+                column.image(image, caption=f"{name}: frame {i + 1} at {times[i]:.4f} s", width="stretch")
 
-                    # Select start and end points with frame preview
-                    start_time = st.slider(
-                        "Select start (seconds): align blade with start line in preview",
-                        0.0,
-                        duration,
-                        0.0,
-                        1 / fps,  # Step size based on frame rate
-                    )
-                    start_frame = preview_frame(video, start_time, fps)
-                    if start_frame:
-                        st.image(
-                            start_frame,
-                            caption=f"Start frame at {start_time:.2f} seconds",
-                            use_column_width=True,
-                        )
-
-                    end_time = st.slider(
-                        "Select finish (seconds)",
-                        start_time + (1 / fps),  # Ensure end_time > start_time
-                        duration,
-                        duration,
-                        1 / fps,
-                    )
-                    end_frame = preview_frame(video, end_time, fps)
-                    if end_frame:
-                        st.image(
-                            end_frame,
-                            caption=f"End frame at {end_time:.2f} seconds",
-                            use_column_width=True,
-                        )
-
-                    if st.button("Calculate lap time"):
-                        # Results
-                        time_elapsed = end_time - start_time
-                        st.success(f"Your lap time is {time_elapsed:.2f} seconds!")
-
-            except Exception as e:
-                st.error(f"Error processing video: {str(e)}")
-            finally:
-                # Clean up temporary file
-                if os.path.exists(video_path):
-                    os.unlink(video_path)
-
-        # Reset button
-        if st.button("Upload another video"):
-            st.session_state.clear()
-            st.rerun()
+        lap = times[finish] - times[start]
+        error = (frame_gap(times, start) + frame_gap(times, finish)) / 2
+        if lap > 0:
+            st.success(f"Your lap time is {lap:.3f} s (±{error:.3f} s)")
+        else:
+            st.warning("The finish must be after the start.")
+        st.divider()
 
     st.caption(
-        f"""*Disclaimer: To maximize file compatibility, this app uses time increments of approximately ±{1/fps:.3f}s 
-        based on the video's frame rate (e.g., {fps:.1f} fps)."""
+        "*Times come from the timestamp stored with each frame, so variable frame rates are handled. "
+        "The ± value assumes you picked the frame closest to each crossing: "
+        "about ±0.017 s at 60 fps and ±0.033 s at 30 fps."
     )
+
 
 if __name__ == "__main__":
     main()
