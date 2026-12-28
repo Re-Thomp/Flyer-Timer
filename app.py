@@ -6,31 +6,26 @@ import streamlit as st
 
 MAX_BYTES = 190_000_000
 
-HTML = """
-<div id="viewer" tabindex="0">
-  <canvas id="canvas"></canvas>
-  <div id="info"></div>
-  <input id="slider" type="range" min="0" value="0" step="1" aria-label="Frame">
+PANEL = """
+<div class="viewer" data-name="{name}" tabindex="0">
+  <div class="title">{title}</div>
+  <canvas></canvas>
+  <div class="info"></div>
+  <input type="range" min="0" value="0" step="1" aria-label="{title}">
   <div class="row">
-    <button data-step="-10">-10</button>
     <button data-step="-1">-1 frame</button>
     <button data-step="1">+1 frame</button>
-    <button data-step="10">+10</button>
-  </div>
-  <div class="row">
-    <button data-mark="start">Set start</button>
-    <button data-mark="finish">Set finish</button>
-    <button data-go="start">Go to start</button>
-    <button data-go="finish">Go to finish</button>
   </div>
 </div>
 """
+HTML = PANEL.format(name="start", title="Start frame") + PANEL.format(name="finish", title="Finish frame")
 
 CSS = """
-#viewer { outline: none; font-family: var(--st-font); color: var(--st-text-color); }
-#canvas { display: block; max-width: 100%; max-height: 70vh; margin: auto; }
-#info { text-align: center; margin: 8px 0; font-variant-numeric: tabular-nums; }
-#slider { width: 100%; margin: 8px 0; accent-color: var(--st-primary-color); }
+.viewer { outline: none; margin-bottom: 32px; font-family: var(--st-font); color: var(--st-text-color); }
+.title { font-weight: 600; margin-bottom: 8px; }
+canvas { display: block; max-width: 100%; max-height: 70vh; margin: auto; }
+.info { text-align: center; margin: 8px 0; font-variant-numeric: tabular-nums; }
+input { width: 100%; margin: 8px 0; accent-color: var(--st-primary-color); }
 .row { display: flex; gap: 8px; margin-top: 8px; }
 button { flex: 1; padding: 10px 4px; font: inherit; cursor: pointer; color: inherit;
   background: var(--st-secondary-background-color);
@@ -44,10 +39,6 @@ export default function ({ data, parentElement, setStateValue }) {
   if (loaded.has(parentElement)) return;
   loaded.add(parentElement);
 
-  const find = (s) => parentElement.querySelector(s);
-  const canvas = find("#canvas"), slider = find("#slider"), info = find("#info");
-  const context = canvas.getContext("2d");
-
   const headerSize = new DataView(data.buffer, data.byteOffset).getUint32(0);
   const { times, sizes } = JSON.parse(
     new TextDecoder().decode(data.subarray(4, 4 + headerSize)));
@@ -56,57 +47,62 @@ export default function ({ data, parentElement, setStateValue }) {
 
   const last = times.length - 1;
   const marks = { start: 0, finish: last };
-  let current = 0, drawing = false;
-  slider.max = last;
+  let timer;
 
-  async function draw() {
-    if (drawing) return;
-    drawing = true;
-    let shown = -1;
-    while (shown !== current) {
-      const i = current;
-      const jpeg = new Blob([data.subarray(offsets[i], offsets[i + 1])], { type: "image/jpeg" });
-      const image = await createImageBitmap(jpeg);
-      if (canvas.width !== image.width || canvas.height !== image.height) {
-        canvas.width = image.width;
-        canvas.height = image.height;
+  parentElement.querySelectorAll(".viewer").forEach((viewer) => {
+    const name = viewer.dataset.name;
+    const canvas = viewer.querySelector("canvas");
+    const slider = viewer.querySelector("input");
+    const info = viewer.querySelector(".info");
+    const context = canvas.getContext("2d");
+    let drawing = false;
+    slider.max = last;
+
+    async function draw() {
+      if (drawing) return;
+      drawing = true;
+      let shown = -1;
+      while (shown !== marks[name]) {
+        const i = marks[name];
+        const jpeg = new Blob([data.subarray(offsets[i], offsets[i + 1])], { type: "image/jpeg" });
+        const image = await createImageBitmap(jpeg);
+        if (canvas.width !== image.width || canvas.height !== image.height) {
+          canvas.width = image.width;
+          canvas.height = image.height;
+        }
+        context.drawImage(image, 0, 0);
+        image.close();
+        info.textContent = `Frame ${i + 1} / ${last + 1} | ${times[i].toFixed(4)} s`;
+        shown = i;
       }
-      context.drawImage(image, 0, 0);
-      image.close();
-      info.textContent = `Frame ${i + 1} / ${last + 1} | ${times[i].toFixed(4)} s`;
-      shown = i;
+      drawing = false;
     }
-    drawing = false;
-  }
 
-  function show(i) {
-    current = Math.max(0, Math.min(last, i));
-    slider.value = current;
-    draw();
-  }
+    function show(i) {
+      marks[name] = Math.max(0, Math.min(last, i));
+      slider.value = marks[name];
+      draw();
+    }
 
-  slider.oninput = () => show(Number(slider.value));
+    function move(i) {
+      show(i);
+      clearTimeout(timer);
+      timer = setTimeout(() => setStateValue("marks", { ...marks }), 200);
+    }
 
-  find("#viewer").onkeydown = (e) => {
-    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (!step) return;
-    e.preventDefault();
-    show(current + step * (e.shiftKey ? 10 : 1));
-  };
-
-  parentElement.querySelectorAll("button").forEach((button) => {
-    button.onclick = () => {
-      const { step, mark, go } = button.dataset;
-      if (step) show(current + Number(step));
-      if (go) show(marks[go]);
-      if (mark) {
-        marks[mark] = current;
-        setStateValue(mark, current);
-      }
+    slider.oninput = () => move(Number(slider.value));
+    viewer.onkeydown = (e) => {
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      move(marks[name] + step);
     };
-  });
+    viewer.querySelectorAll("button").forEach((button) => {
+      button.onclick = () => move(marks[name] + Number(button.dataset.step));
+    });
 
-  show(0);
+    show(marks[name]);
+  });
 }
 """
 
@@ -207,20 +203,14 @@ def main():
             st.error(f"Could not read this video: {e}")
             st.stop()
 
-        st.caption("Drag the slider, use the buttons, or click the image and use the arrow keys (Shift = 10 frames).")
-        marks = frame_viewer(
+        st.caption("Drag each slider, then use the buttons or arrow keys to move one frame at a time.")
+        result = frame_viewer(
             key=f"viewer_{file.file_id}_{preview_size}",
             data=blob,
-            on_start_change=lambda: None,
-            on_finish_change=lambda: None,
+            on_marks_change=lambda: None,
         )
-        start = int(marks.start or 0)
-        finish = len(times) - 1 if marks.finish is None else int(marks.finish)
-
-        for column, name, i in zip(st.columns(2), ("Start", "Finish"), (start, finish)):
-            image = full_frame(file.file_id, i, pts[i], file)
-            if image:
-                column.image(image, caption=f"{name}: frame {i + 1} at {times[i]:.4f} s", width="stretch")
+        marks = result.marks or {"start": 0, "finish": len(times) - 1}
+        start, finish = int(marks["start"]), int(marks["finish"])
 
         lap = times[finish] - times[start]
         error = (frame_gap(times, start) + frame_gap(times, finish)) / 2
@@ -228,6 +218,12 @@ def main():
             st.success(f"Your lap time is {lap:.3f} s (±{error:.3f} s)")
         else:
             st.warning("The finish must be after the start.")
+
+        if st.toggle("Show full resolution frames"):
+            for name, i in (("Start", start), ("Finish", finish)):
+                image = full_frame(file.file_id, i, pts[i], file)
+                if image:
+                    st.image(image, caption=f"{name}: frame {i + 1} at {times[i]:.4f} s", width="stretch")
         st.divider()
 
     st.caption(
