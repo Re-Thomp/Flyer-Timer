@@ -182,7 +182,7 @@ def frame_gap(times, i):
 
 
 def main():
-    st.title("Flying Lap Video Timer")
+    st.title("Flyer Lap Timer")
     st.text("By Reno T.")
     st.caption("*For information about accuracy, see bottom of page")
     st.divider()
