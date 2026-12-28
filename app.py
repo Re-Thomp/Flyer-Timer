@@ -172,7 +172,7 @@ def main():
         type=["mp4", "mov", "avi", "mkv"],
     )
     preview_size = st.selectbox(
-        "Preview size (lower to fix loading issues)", [640, 960, 1280], index=2, format_func=lambda s: f"{s} px, width=250"
+        "Preview size (lower to fix loading issues)", [640, 960, 1280], index=2, format_func=lambda s: f"{s} px", width=250
     )
     st.divider()
 
