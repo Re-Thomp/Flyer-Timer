@@ -125,7 +125,7 @@ def to_image(frame, max_width=None):
 
 @st.cache_resource(max_entries=2, show_spinner=False)
 def load_video(file_id, preview_size, _file):
-    pts, times, sizes, jpegs = [], [], [], []
+    times, sizes, jpegs = [], [], []
     total = 0
     _file.seek(0)
     with av.open(_file) as container:
@@ -136,10 +136,9 @@ def load_video(file_id, preview_size, _file):
 
         for i, frame in enumerate(decode(container, stream)):
             buffer = io.BytesIO()
-            to_image(frame, preview_size).save(buffer, "JPEG", quality=80)
+            to_image(frame, preview_size).save(buffer, "JPEG", quality=90)
             jpegs.append(buffer.getvalue())
             sizes.append(len(jpegs[-1]))
-            pts.append(frame.pts)
             times.append(i / fps if frame.pts is None else float(frame.pts * frame.time_base))
             total += sizes[-1]
             if total > MAX_BYTES:
@@ -155,30 +154,7 @@ def load_video(file_id, preview_size, _file):
     times = [t - times[0] for t in times]
     header = json.dumps({"times": times, "sizes": sizes}).encode()
     blob = len(header).to_bytes(4, "big") + header + b"".join(jpegs)
-    return blob, times, pts
-
-
-@st.cache_data(max_entries=10, show_spinner="Loading full resolution frame...")
-def full_frame(file_id, index, target_pts, _file):
-    for use_seek in (True, False):
-        if use_seek and target_pts is None:
-            continue
-        _file.seek(0)
-        with av.open(_file) as container:
-            stream = container.streams.video[0]
-            stream.codec_context.thread_type = "AUTO"
-            if use_seek:
-                container.seek(target_pts, stream=stream)
-            for i, frame in enumerate(decode(container, stream)):
-                if use_seek and frame.pts is not None and frame.pts > target_pts:
-                    break
-                if (frame.pts == target_pts) if use_seek else (i == index):
-                    return to_image(frame)
-
-
-def frame_gap(times, i):
-    gaps = [times[j + 1] - times[j] for j in (i - 1, i) if 0 <= j < len(times) - 1]
-    return max(gaps, default=0)
+    return blob, times
 
 
 def main():
@@ -196,18 +172,18 @@ def main():
         type=["mp4", "mov", "avi", "mkv"],
     )
     preview_size = st.selectbox(
-        "Preview size (smaller loads faster)", [640, 960, 1280], index=1, format_func=lambda s: f"{s} px"
+        "Preview size (smaller loads faster)", [640, 960, 1280], index=2, format_func=lambda s: f"{s} px"
     )
     st.divider()
 
     if file is not None:
         try:
-            blob, times, pts = load_video(file.file_id, preview_size, file)
+            blob, times = load_video(file.file_id, preview_size, file)
         except (av.error.FFmpegError, IndexError, ValueError) as e:
             st.error(f"Could not read this video: {e}")
             st.stop()
 
-        st.caption("Drag slider and use buttons to select start then end frame")
+        st.caption("Drag slider and use buttons to select the start and end frame")
         result = frame_viewer(
             key=f"viewer_{file.file_id}_{preview_size}",
             data=blob,
@@ -217,21 +193,14 @@ def main():
         start, finish = int(marks["start"]), int(marks["finish"])
 
         lap = times[finish] - times[start]
-        error = (frame_gap(times, start) + frame_gap(times, finish)) / 2
         if lap > 0:
-            st.success(f"Your lap time is {lap:.3f} s (±{error:.3f} s)")
+            st.success(f"Your lap time is ~{lap:.3f} s")
         else:
             st.warning("The finish must be after the start.")
-
-        if st.toggle("Show full resolution frames"):
-            for name, i in (("Start", start), ("Finish", finish)):
-                image = full_frame(file.file_id, i, pts[i], file)
-                if image:
-                    st.image(image, caption=f"{name}: frame {i + 1} at {times[i]:.4f} s", width="stretch")
         st.divider()
 
     st.caption(
-        "*About ±0.017 s at 60 fps and ±0.033 s at 30 fps."
+        "*Example time uncertainty: about ±0.017 s at 60 fps and ±0.033 s at 30 fps."
     )
 
 
