@@ -182,6 +182,10 @@ def frame_gap(times, i):
 
 
 def main():
+    st.set_page_config(
+        page_title="My App",
+        layout="wide",
+    )
     st.title("Flyer Lap Timer")
     st.text("By Reno T.")
     st.caption("*For information about accuracy, see bottom of page")
