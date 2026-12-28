@@ -136,7 +136,7 @@ def load_video(file_id, preview_size, _file):
 
         for i, frame in enumerate(decode(container, stream)):
             buffer = io.BytesIO()
-            to_image(frame, preview_size).save(buffer, "JPEG", quality=90)
+            to_image(frame, preview_size).save(buffer, "JPEG", quality=89)
             jpegs.append(buffer.getvalue())
             sizes.append(len(jpegs[-1]))
             times.append(i / fps if frame.pts is None else float(frame.pts * frame.time_base))
@@ -172,7 +172,7 @@ def main():
         type=["mp4", "mov", "avi", "mkv"],
     )
     preview_size = st.selectbox(
-        "Preview size (lower to fix loading issues)", [640, 960, 1280], index=2, format_func=lambda s: f"{s} px", width=80
+        "Preview size (lower to fix loading issues)", [640, 960, 1280], index=2, format_func=lambda s: f"{s} px", width=200
     )
     st.divider()
 
