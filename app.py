@@ -136,7 +136,7 @@ def load_video(file_id, preview_size, _file):
 
         for i, frame in enumerate(decode(container, stream)):
             buffer = io.BytesIO()
-            to_image(frame, preview_size).save(buffer, "JPEG", quality=88)
+            to_image(frame, preview_size).save(buffer, "JPEG", quality=85)
             jpegs.append(buffer.getvalue())
             sizes.append(len(jpegs[-1]))
             times.append(i / fps if frame.pts is None else float(frame.pts * frame.time_base))
