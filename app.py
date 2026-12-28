@@ -146,7 +146,7 @@ def load_video(file_id, preview_size, _file):
                 raise ValueError("Too many frames for this preview size. Choose a smaller size or trim the video.")
             if i % 20 == 0:
                 done = i / stream.frames if stream.frames else 0
-                progress.progress(min(done, 1.0), f"Reading frames... {i}")
+                progress.progress(min(done, 1.0), f"Parsing frames... {i}")
         progress.empty()
 
     if not times:
@@ -194,7 +194,7 @@ def main():
 
         lap = times[finish] - times[start]
         if lap > 0:
-            st.success(f"Your lap time is around {lap:.3f} seconds")
+            st.success(f"Your time is around {lap:.3f} seconds")
         else:
             st.warning("The finish must be after the start.")
         st.divider()
