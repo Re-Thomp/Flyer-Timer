@@ -203,7 +203,7 @@ def main():
             st.error(f"Could not read this video: {e}")
             st.stop()
 
-        st.caption("Drag each slider, then use the buttons or arrow keys to move one frame at a time.")
+        st.caption("Drag slider and use buttons to select start then end frame")
         result = frame_viewer(
             key=f"viewer_{file.file_id}_{preview_size}",
             data=blob,
@@ -227,9 +227,7 @@ def main():
         st.divider()
 
     st.caption(
-        "*Times come from the timestamp stored with each frame, so variable frame rates are handled. "
-        "The ± value assumes you picked the frame closest to each crossing: "
-        "about ±0.017 s at 60 fps and ±0.033 s at 30 fps."
+        "*About ±0.017 s at 60 fps and ±0.033 s at 30 fps."
     )
 
 
