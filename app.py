@@ -136,7 +136,7 @@ def load_video(file_id, preview_size, _file):
 
         for i, frame in enumerate(decode(container, stream)):
             buffer = io.BytesIO()
-            to_image(frame, preview_size).save(buffer, "JPEG", quality=83)
+            to_image(frame, preview_size).save(buffer, "JPEG", quality=95)
             jpegs.append(buffer.getvalue())
             sizes.append(len(jpegs[-1]))
             times.append(i / fps if frame.pts is None else float(frame.pts * frame.time_base))
@@ -164,7 +164,7 @@ def main():
     )
     st.title("Flying Lap Timer")
     st.text("By RTspeedskates")
-    st.caption("*For information about accuracy, see bottom of page")
+    st.caption("*For information about accuracy, see bottom of page.")
     st.divider()
 
     file = st.file_uploader(
@@ -172,7 +172,7 @@ def main():
         type=["mp4", "mov", "avi", "mkv"],
     )
     preview_size = st.selectbox(
-        "Preview size (lower to fix loading issues)", [640, 960, 1280, 1600], index=3, format_func=lambda s: f"{s} px", width=250
+        "Preview size (lower to fix loading issues)", [640, 960, 1280, 1600], index=1, format_func=lambda s: f"{s} px", width=250
     )
     st.divider()
 
@@ -183,7 +183,7 @@ def main():
             st.error(f"Could not read this video: {e}")
             st.stop()
 
-        st.caption("Drag sliders and use buttons to select the start and end frame")
+        st.caption("Drag sliders and use buttons to select the start and end frame:")
         result = frame_viewer(
             key=f"viewer_{file.file_id}_{preview_size}",
             data=blob,
