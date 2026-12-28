@@ -136,7 +136,7 @@ def load_video(file_id, preview_size, _file):
 
         for i, frame in enumerate(decode(container, stream)):
             buffer = io.BytesIO()
-            to_image(frame, preview_size).save(buffer, "JPEG", quality=95)
+            to_image(frame, preview_size).save(buffer, "JPEG", quality=88)
             jpegs.append(buffer.getvalue())
             sizes.append(len(jpegs[-1]))
             times.append(i / fps if frame.pts is None else float(frame.pts * frame.time_base))
@@ -183,7 +183,7 @@ def main():
             st.error(f"Could not read this video: {e}")
             st.stop()
 
-        st.caption("Drag slider and use buttons to select the start and end frame")
+        st.caption("Drag sliders and use buttons to select the start and end frame")
         result = frame_viewer(
             key=f"viewer_{file.file_id}_{preview_size}",
             data=blob,
@@ -194,7 +194,7 @@ def main():
 
         lap = times[finish] - times[start]
         if lap > 0:
-            st.success(f"Your time is around {lap:.3f} seconds")
+            st.success(f"Your time is around {lap:.3f} seconds.")
         else:
             st.warning("The finish must be after the start.")
         st.divider()
