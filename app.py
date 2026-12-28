@@ -72,7 +72,7 @@ export default function ({ data, parentElement, setStateValue }) {
         }
         context.drawImage(image, 0, 0);
         image.close();
-        info.textContent = `Frame ${i + 1} / ${last + 1} | ${times[i].toFixed(4)} s`;
+        info.textContent = `Frame ${i + 1} of ${last + 1}`;
         shown = i;
       }
       drawing = false;
@@ -132,7 +132,7 @@ def load_video(file_id, preview_size, _file):
         stream = container.streams.video[0]
         stream.codec_context.thread_type = "AUTO"
         fps = float(stream.average_rate or 30)
-        progress = st.progress(0.0, "Reading frames...")
+        progress = st.progress(0.0, "Parsing frames...")
 
         for i, frame in enumerate(decode(container, stream)):
             buffer = io.BytesIO()
@@ -143,7 +143,7 @@ def load_video(file_id, preview_size, _file):
             total += sizes[-1]
             if total > MAX_BYTES:
                 progress.empty()
-                raise ValueError("Too many frames for this preview size. Choose a smaller one or trim the video.")
+                raise ValueError("Too many frames for this preview size. Choose a smaller size or trim the video.")
             if i % 20 == 0:
                 done = i / stream.frames if stream.frames else 0
                 progress.progress(min(done, 1.0), f"Reading frames... {i}")
@@ -172,7 +172,7 @@ def main():
         type=["mp4", "mov", "avi", "mkv"],
     )
     preview_size = st.selectbox(
-        "Preview size (smaller loads faster)", [640, 960, 1280], index=2, format_func=lambda s: f"{s} px"
+        "Preview size (lower to fix loading issues)", [640, 960, 1280], index=2, format_func=lambda s: f"{s} px, width=250"
     )
     st.divider()
 
@@ -194,7 +194,7 @@ def main():
 
         lap = times[finish] - times[start]
         if lap > 0:
-            st.success(f"Your lap time is ~{lap:.3f} s")
+            st.success(f"Your lap time is around {lap:.3f} seconds")
         else:
             st.warning("The finish must be after the start.")
         st.divider()
