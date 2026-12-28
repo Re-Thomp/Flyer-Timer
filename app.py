@@ -162,8 +162,8 @@ def main():
         page_title="My App",
         layout="wide",
     )
-    st.title("Flyer Lap Timer")
-    st.text("By Reno T.")
+    st.title("Flying Lap Timer")
+    st.text("By RTspeedskates")
     st.caption("*For information about accuracy, see bottom of page")
     st.divider()
 
@@ -172,7 +172,7 @@ def main():
         type=["mp4", "mov", "avi", "mkv"],
     )
     preview_size = st.selectbox(
-        "Preview size (lower to fix loading issues)", [640, 960, 1280], index=2, format_func=lambda s: f"{s} px", width=250
+        "Preview size (lower to fix loading issues)", [640, 960, 1280], index=2, format_func=lambda s: f"{s} px", width=80
     )
     st.divider()
 
